@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# pipe: use this laptop's mic on a remote machine, over SSH.
+set -uo pipefail
+
+host=${PIPE_HOST:-shawarma}
+unit=pipe-mic
+state=${XDG_RUNTIME_DIR:?not set}/pipe-mic.state
+ssh_opts=(-o BatchMode=yes -o ConnectTimeout=5 -o ControlPath=none)
+# Some SSH logins don't say where the audio server is.
+remote_env='export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}'
+
+# ── look ────────────────────────────────────────────────────────────────
+
+hot='' dim='' off='' start='' clear=''
+if [[ -t 1 ]]; then
+  start=$'\r' clear=$'\e[K'
+  [[ -z ${NO_COLOR-} ]] && hot=$'\e[38;5;209m' dim=$'\e[38;5;242m' off=$'\e[0m'
+fi
+
+# draw on|off|wait <note> [frame]: the one line that shows the connection
+draw() {
+  local mode=$1 note=$2 frame=${3:-0} dot="$dim○" tip="$dim╌" wire='' i
+  [[ $mode == on ]] && dot="$hot●" tip="$hot▸"
+  for ((i = 0; i < 14; i++)); do
+    if [[ $mode == on || ($mode == wait && $((frame % 14)) == "$i") ]]; then wire+="$hot━"; else wire+="$dim╌"; fi
+  done
+  printf '%s  %s%s %s %s%s%s %s   %s%s%s%s' "$start" "$dot" "$off" "${HOSTNAME%%.*}" \
+    "$wire" "$tip" "$off" "${host#*@}" "$dim" "$note" "$off" "$clear"
+}
+
+hint() { printf '\n  %s%s%s\n\n' "$dim" "$1" "$off"; }
+
+# ── remote side: sent over SSH, lives as long as the connection ─────────
+
+attach() {
+  sock=$1
+  trap detach EXIT
+  # After a dropped connection, wait for the old one to finish cleaning up.
+  exec 9>"$XDG_RUNTIME_DIR/pipe-mic.lock"
+  flock -w 30 9 || { echo "another laptop is already connected" >&2; exit 1; }
+
+  own=$(pactl get-default-source)
+  module=$(pactl load-module module-tunnel-source source_name=pipe_mic channels=1 "server=unix:$sock") || exit 1
+  for _ in {1..25}; do has_mic && break; sleep .2; done
+  has_mic && pactl set-default-source pipe_mic || { echo "the mic never showed up" >&2; exit 1; }
+  echo on
+
+  # The laptop sends a line every 5s. Leave if they stop, or if the mic is gone.
+  while read -rt 20 _ && has_mic; do :; done
+}
+
+has_mic() { pactl list short sources | grep -qw pipe_mic; }
+
+detach() {
+  [[ -n ${own-} ]] && pactl set-default-source "$own"
+  [[ -n ${module-} ]] && pactl unload-module "$module"
+  rm -f "$sock"
+} 2>/dev/null
+
+# ── laptop side ─────────────────────────────────────────────────────────
+
+# The background service: one SSH connection carrying the mic.
+run() {
+  local mic=${PULSE_SERVER:-unix:$XDG_RUNTIME_DIR/pulse/native} sock=/tmp/pipe-$RANDOM$RANDOM.sock
+  local script="$remote_env; $(declare -f attach has_mic detach); attach $sock"
+  exec ssh "${ssh_opts[@]}" -o ExitOnForwardFailure=yes -o ServerAliveInterval=5 \
+    -R "$sock:${mic#unix:}" "$host" "bash -c $(printf %q "$script")" \
+    < <(while echo; do sleep 5; done) >"$state" 2>"$state.err"
+}
+
+# on | wait | off
+now() {
+  case $(systemctl --user show -P ActiveState $unit) in
+    inactive | failed) echo off ;;
+    active) grep -qsx on "$state" && echo on || echo wait ;;
+    *) echo retry ;;
+  esac
+}
+
+up() {
+  local i var env=(--setenv=PIPE_HOST="$host")
+  if [[ $(now) != off ]]; then status; return; fi
+  for var in PATH SSH_AUTH_SOCK PULSE_SERVER; do
+    [[ -n ${!var-} ]] && env+=(--setenv="$var=${!var}")
+  done
+
+  echo
+  rm -f "$state" "$state.err"
+  systemd-run --user --quiet --collect --unit=$unit -p Restart=always -p RestartSec=3 \
+    "${env[@]}" "$(realpath "$0")" run || return
+  trap 'down; exit 130' INT
+
+  for ((i = 0; i < 400; i++)); do
+    case $(now) in
+      on) draw on "mic is live"; hint "use /voice in claude · pipe down to stop"; return ;;
+      wait) [[ -t 1 ]] && draw wait connecting "$i" ;;
+      *) break ;;
+    esac
+    sleep .08
+  done
+  systemctl --user stop $unit 2>/dev/null
+  draw off "couldn't connect"
+  hint "$(tail -n1 "$state.err" 2>/dev/null)"
+  return 1
+}
+
+down() {
+  local note="mic is off"
+  [[ $(now) == off ]] && note="mic was already off"
+  systemctl --user stop $unit 2>/dev/null
+  echo; draw off "$note"; echo; echo
+}
+
+status() {
+  local mins
+  echo
+  case $(now) in
+    on)
+      mins=$((($(date +%s) - $(stat -c %Y "$state")) / 60))
+      ((mins < 60)) && draw on "live for ${mins}m" || draw on "live for $((mins / 60))h $((mins % 60))m"
+      if [[ -t 0 && -t 1 ]]; then meter; else echo; echo; fi ;;
+    off) draw off "mic is off"; hint "pipe up to connect"; return 1 ;;
+    *) draw wait "reconnecting"; hint "$(tail -n1 "$state.err" 2>/dev/null)"; return 1 ;;
+  esac
+}
+
+# Live level, measured on the remote: this is what it really hears.
+meter() {
+  local bars=(▁ ▂ ▃ ▄ ▅ ▆ ▇ █) steps=(150 400 900 1800 3500 7000 13000)
+  local wave=() samples s peak level loud line label="any key to exit" tty
+  for ((s = 0; s < 32; s++)); do wave+=(0); done
+
+  exec 3< <(exec ssh "${ssh_opts[@]}" "$host" \
+    "$remote_env; parec -d pipe_mic --raw --format=s16le --rate=4000 --channels=1 --latency-msec=50" </dev/null 2>/dev/null)
+  # shellcheck disable=SC2064
+  tty=$(stty -g) && trap "kill $! 2>/dev/null; stty $tty </dev/tty; printf '\e[?25h\n\n'" EXIT
+  trap exit INT TERM
+  stty -echo -icanon
+  printf '\n\n\e[?25l'
+
+  while read -rt 5 -a samples; do
+    peak=0 level=0 loud=0 line=''
+    for s in "${samples[@]}"; do ((s = s < 0 ? -s : s, s > peak)) && peak=$s; done
+    for s in "${steps[@]}"; do ((peak > s && level++)); done
+    wave=("${wave[@]:1}" "$level")
+    for s in "${wave[@]}"; do
+      ((s > 2)) && loud=1
+      ((s > 1)) && line+="$hot${bars[s]}" || line+="$dim${bars[s]}"
+    done
+    ((loud)) && label="hearing you" || label="quiet"
+    printf '\r  %s%s   %-11s %s· any key to exit%s\e[K' "$line" "$off" "$label" "$dim" "$off"
+    read -rsn1 -t .001 _ </dev/tty && exit
+  done < <(stdbuf -i0 -oL od -An -v -td2 -w800 <&3)
+  printf '\r  no sound is arriving. try pipe down, then pipe up\e[K'
+  exit 1
+}
+
+case ${1-} in
+  up | down | status | run) "$1" ;;
+  *) printf '\n  %spipe%s  your mic, on %s\n\n' "$hot" "$off" "${host#*@}"
+     printf "  %-8s$dim%s$off\n" up "connect the mic" status "see if it's live" down "disconnect"
+     echo; [[ -z ${1-} || $1 == -h || $1 == --help ]] ;;
+esac
