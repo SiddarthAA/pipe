@@ -2,25 +2,10 @@
 
 Talk to Claude Code on a remote machine using your laptop's mic.
 
-```
-          ● chutney ━━━━━━━━━━━━━━▸ shawarma
+![A pixel shawarma next to the words: hearing you, connected to shawarma for 12m](buddy.png)
 
-
-              ╻ ┃ ╻           ╻ ┃ ┃ ╻
-          ╻ ┃ ┃ ┃ ┃ ╻       ╻ ┃ ┃ ┃ ┃ ╻
-      · ┃ ┃ ┃ ┃ ┃ ┃ ┃ ┃ · ┃ ┃ ┃ ┃ ┃ ┃ ┃ ┃ ·
-          ╹ ┃ ┃ ┃ ┃ ╹       ╹ ┃ ┃ ┃ ┃ ╹
-              ╹ ┃ ╹           ╹ ┃ ┃ ╹
-
-
-                    hearing you
-                    live for 12m
-
-               space turn off   q close
-```
-
-Run `pipe`. Space turns the mic on and off. `q` closes the screen and leaves
-the mic as it is. Then use `/voice` in Claude Code on the remote.
+Run `pipe`. Space turns the mic on and off, and the shawarma reacts when it
+hears you. `q` closes it and leaves the mic as it is. Then use `/voice` in Claude Code on the remote.
 
 For scripts and shortcuts there's also `pipe up`, `pipe down` and `pipe status`.
 

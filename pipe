@@ -9,30 +9,126 @@ ssh_opts=(-o BatchMode=yes -o ConnectTimeout=5 -o ControlPath=none)
 # Some SSH logins don't say where the audio server is.
 remote_env='export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}'
 
-# ── look ────────────────────────────────────────────────────────────────
+# ── the buddy ───────────────────────────────────────────────────────────
 
-# Plain terminal colours, so it follows your theme.
-hot='' dim='' off='' start='' clear=''
-if [[ -t 1 ]]; then
-  start=$'\r' clear=$'\e[K'
-  [[ -z ${NO_COLOR-} ]] && hot=$'\e[0;34m' dim=$'\e[0;2m' off=$'\e[0m'
+there=${host#*@}
+off='' dim='' bold='' good='' warm='' bad='' pixels=''
+if [[ -t 1 && -z ${NO_COLOR-} ]]; then
+  off=$'\e[0m' dim=$'\e[0;2m' bold=$'\e[0;1m' good=$'\e[0;1;32m' warm=$'\e[0;1;33m' bad=$'\e[0;1;31m' pixels=1
 fi
-here=${HOSTNAME%%.*} there=${host#*@}
 
-# link on|off|wait [frame]: sets $link to "● laptop ━━━━▸ remote"
-link() {
-  local i dot="$dim○" tip="$dim╌" wire=''
-  [[ $1 == on ]] && dot="$hot●" tip="$hot▸"
-  for ((i = 0; i < 14; i++)); do
-    if [[ $1 == on || ($1 == wait && $((${2:-0} % 14)) == "$i") ]]; then wire+="$hot━"; else wire+="$dim╌"; fi
-  done
-  link="$dot $off$here $wire$tip $off$there"
+# One letter per pixel. Numbers are 256-colour codes.
+declare -A ink=(
+  [G]=113 [g]=71 [R]=203 [M]=137 [m]=94 [W]=230  # lettuce, tomato, meat, sauce
+  [T]=222 [t]=179 [C]=216 [E]=236 [O]=124        # bread, shade, cheek, eye, mouth
+  [P]=255 [p]=209 [q]=252 [L]=137                # paper, stripe, shade, legs
+  [S]=80 [B]=117 [Z]=146                         # sound, sweat, snore
+)
+declare -A drawings
+tick=8 level=0 drawn='' note=''
+
+dot() { rows[$1]=${rows[$1]:0:$2}$3${rows[$1]:$2+1}; }
+
+# Draws the current pose into art[0..5]: 18x12 pixels, two rows per line.
+buddy() {
+  local key="$eyes $mouth $legs $lift $extra" rows i x a b line
+  if [[ -z ${drawings[$key]-} ]]; then
+    rows=(
+      '..................'
+      '...GgRGWMGgR......'
+      '..GMWMGRMWMGg.....'
+      '..TTTTTTTTTTt.....'
+      '..TTTTTTTTTTt.....'
+      '..TTTTTTTTTTt.....'
+      '..CCTTTTTTCCt.....'
+      '..PpPPpPPpPPq.....'
+      '..PPpPPpPPpPq.....'
+      '...PPpPPpPPq......'
+      '....PpPPpPq.......'
+    )
+    case $eyes in
+      open)  dot 4 4 E; dot 5 4 E; dot 4 9 E; dot 5 9 E ;;
+      left)  dot 4 3 E; dot 5 3 E; dot 4 8 E; dot 5 8 E ;;
+      right) dot 4 5 E; dot 5 5 E; dot 4 10 E; dot 5 10 E ;;
+      shut)  for x in 3 4 9 10; do dot 5 $x E; done ;;
+    esac
+    case $mouth in
+      smile) dot 6 6 E; dot 6 7 E ;;
+      small) dot 6 6 O; dot 6 7 O ;;
+      open)  for x in 6 7; do dot 5 $x O; dot 6 $x O; done ;;
+      wide)  for x in 5 6 7 8; do dot 6 $x O; done; dot 5 6 O; dot 5 7 O ;;
+    esac
+    case $legs in
+      stand) rows+=('....LL..LL........') ;;
+      left)  rows+=('...LL.............') ;;
+      right) rows+=('.........LL.......') ;;
+      sit)   rows=('..................' "${rows[@]}") ;;
+    esac
+    ((lift)) && rows=("${rows[@]:1}" '..................')
+    case $extra in
+      sound1) dot 5 0 S; dot 5 14 S ;;
+      sound2) dot 3 0 S; dot 6 0 S; dot 3 14 S; dot 6 14 S; dot 4 15 S; dot 5 15 S ;;
+      sweat)  dot 2 14 B; dot 3 14 B ;;
+      z[012]) x=$((4 - 2 * ${extra#z}))
+        for i in 14 15 16 17; do dot $x "$i" Z; dot $((x + 3)) "$i" Z; done
+        dot $((x + 1)) 16 Z; dot $((x + 2)) 15 Z ;;
+    esac
+    for ((i = 0; i < 12; i += 2)); do
+      line=''
+      for ((x = 0; x < 18; x++)); do
+        a=${rows[i]:x:1} b=${rows[i + 1]:x:1}
+        case $a$b in
+          ..) line+=$'\e[0m ' ;;
+          .?) line+=$'\e[0;38;5;'"${ink[$b]}m▄" ;;
+          ?.) line+=$'\e[0;38;5;'"${ink[$a]}m▀" ;;
+          *)  line+=$'\e[38;5;'"${ink[$a]};48;5;${ink[$b]}m▀" ;;
+        esac
+      done
+      drawings[$key]+="$line$off"$'\n'
+    done
+  fi
+  mapfile -t art <<<"${drawings[$key]}"
 }
 
-# draw on|off|wait <note> [frame]: the link on one line, with a note
-draw() { link "$1" "${3:-0}"; printf '%s  %s   %s%s%s%s' "$start" "$link" "$dim" "$2" "$off" "$clear"; }
+# act <off|wait|retry|on|talk|silent>: the pose and the words for a moment
+act() {
+  local t=$tick
+  eyes=open mouth=smile legs=stand lift=0 extra='' tone=$bold title='' detail=''
+  case $1 in
+    off)
+      eyes=shut legs=sit extra=z$((t / 8 % 3))
+      title="mic is off" detail="$there is using its own mic" ;;
+    wait)
+      eyes=right; ((t / 3 % 2)) && legs=left || legs=right
+      tone=$warm title="waking up" detail="connecting to $there" ;;
+    retry)
+      eyes=left mouth=small extra=sweat
+      tone=$bad title="can't reach $there" detail="${note:-trying again}" ;;
+    silent)
+      eyes=right mouth=small extra=sweat
+      tone=$bad title="no sound coming through" detail="try turning it off and on" ;;
+    on)
+      case $((t % 120)) in 0 | 1 | 40 | 41 | 44 | 45) eyes=shut ;; 6? | 7[0-5]) eyes=left ;; 8[5-9] | 9?) eyes=right ;; esac
+      tone=$warm title="listening" detail="$note" ;;
+    talk)
+      if ((level > 4)); then mouth=wide extra=sound2 lift=$((t / 2 % 2))
+      elif ((level > 2)); then mouth=open extra=sound1
+      elif ((level > 0)); then mouth=small; fi
+      tone=$good title="hearing you" detail="$note" ;;
+  esac
+}
 
-hint() { printf '\n  %s%s%s\n\n' "$dim" "$1" "$off"; }
+# scene [keys]: draw the buddy with the words beside it, over the last one
+scene() {
+  local i out='' words=('' "$tone$title" "$detail" '' "${1-}" '')
+  [[ -t 1 ]] || { echo "$title: $detail"; return; }
+  [[ -n $drawn ]] && out=$'\e[8A\r'
+  drawn=1
+  [[ -n $pixels ]] && buddy || art=('' '' '' '' '' '')
+  out+=$'\e[K\n'
+  for i in 0 1 2 3 4 5; do out+="  ${art[i]}   ${words[i]}$off"$'\e[K\n'; done
+  printf '\e[?7l%s\e[K\n\e[?7h' "$out"
+}
 
 # ── remote side: sent over SSH, lives as long as the connection ─────────
 
@@ -97,47 +193,48 @@ why() { tail -n1 "$state.err" 2>/dev/null; }
 
 age() {
   local m=$(((EPOCHSECONDS - $(stat -c %Y "$state")) / 60))
-  if ((m < 1)); then echo "just turned on"; elif ((m < 60)); then echo "live for ${m}m"; else echo "live for $((m / 60))h $((m % 60))m"; fi
+  if ((m < 1)); then m=''; elif ((m < 60)); then m=" for ${m}m"; else m=" for $((m / 60))h $((m % 60))m"; fi
+  echo "connected to $there$m"
 }
 
 up() {
-  local i
   if [[ $(now) != off ]]; then status; return; fi
-  echo
   start || return
-  trap 'down; exit 130' INT
-  for ((i = 0; i < 400; i++)); do
+  trap 'stop; exit 130' INT
+  for ((tick = 0; tick < 400; tick++)); do
     case $(now) in
-      on) draw on "live"; hint "use /voice in claude"; return ;;
-      wait) [[ -t 1 ]] && draw wait connecting "$i" ;;
+      on) tick=8; act on; title="mic is on" detail="use /voice in claude"; scene; return ;;
+      wait) act wait; [[ -t 1 ]] && scene ;;
       *) break ;;
     esac
     sleep .08
   done
   stop
-  draw off "couldn't connect"; hint "$(why)"
+  note=$(why); act retry; scene
   return 1
 }
 
-down() { stop; echo; draw off "off"; echo; echo; }
+down() { stop; act off; scene; }
 
 status() {
-  echo
-  case $(now) in
-    on) draw on "$(age)"; echo; echo ;;
-    off) draw off "off"; echo; echo; return 1 ;;
-    *) draw wait "reconnecting"; hint "$(why)"; return 1 ;;
+  local s=$(now)
+  case $s in
+    on) note=$(age); act on; title="mic is on" ;;
+    off) act off ;;
+    *) note=$(why); act retry ;;
   esac
+  scene
+  [[ $s == on ]]
 }
 
-# ── live screen ─────────────────────────────────────────────────────────
+# ── live ────────────────────────────────────────────────────────────────
 
-# Levels are measured on the remote, so this shows what it really hears.
+# Levels are measured on the remote, so the buddy reacts to what it really hears.
 listen() {
   exec 3< <(exec ssh "${ssh_opts[@]}" "$host" "$remote_env; parec -d pipe_mic --raw \
     --format=s16le --rate=2000 --channels=1 --latency-msec=50" </dev/null 2>/dev/null)
   ear=$!
-  exec 4< <(exec stdbuf -i0 -oL od -An -v -td2 -w250 <&3)
+  exec 4< <(exec stdbuf -i0 -oL od -An -v -td2 -w320 <&3)
 }
 
 hang_up() {
@@ -146,99 +243,45 @@ hang_up() {
   exec 3<&- 4<&-
 }
 
-resize() {
-  read -r rows cols < <(stty size)
-  ((rows && cols)) || rows=24 cols=80
-  bars=$(((cols - 8) / 2)); ((bars > 32)) && bars=32; ((bars < 4)) && bars=4
-  wave=(); for ((i = 0; i < bars; i++)); do wave+=(0); done
-  resized=''
-  printf '\e[2J'
-}
-
-# Bars grow from the middle row, half a cell at a time: cells[row * 8 + level]
-make_cells() {
-  local row full level cell
-  for row in 0 1 2 3 4 5 6; do
-    ((full = 2 * (row < 3 ? 3 - row : row - 3) + 1))
-    for level in 0 1 2 3 4 5 6 7; do
-      if ((level >= full)); then cell='┃'
-      elif ((row == 3)); then cell='·'
-      elif ((level == full - 1)); then ((row < 3)) && cell='╻' || cell='╹'
-      else cell=' '; fi
-      cells[row * 8 + level]="$cell "
-    done
-  done
-}
-
-# put <width> <text>: add one centred line to the screen
-put() {
-  local pad=$((cols > $1 ? (cols - $1) / 2 : 0))
-  printf -v line '%*s%s%s\e[K\n' "$pad" '' "$2" "$off"; screen+=$line
-}
-
-# paint <on|off|wait> <headline> <detail> <what space does>
-paint() {
-  local row text l keys="space $4   q close"
-  screen=$'\e[H'
-  for ((row = (rows - 17) / 2; row > 0; row--)); do screen+=$'\e[K\n'; done
-  link "$1" "$tick"
-  put $((${#here} + ${#there} + 19)) "$link"; put 0 ''; put 0 ''
-  for ((row = 0; row < 56; row += 8)); do
-    text=$dim i=0
-    for l in "${wave[@]}"; do
-      ((i++ == bars / 4)) && [[ $1 == on ]] && text+=$hot
-      text+=${cells[row + l]}
-    done
-    put $((bars * 2 - 1)) "$text"
-  done
-  put 0 ''; put 0 ''
-  put ${#2} "$2"; put ${#3} "$dim$3"; put 0 ''; put 0 ''
-  put ${#keys} "${off}space$dim $4   ${off}q$dim close"
-  printf '%s\e[J' "${screen%$'\n'}"
-}
-
 live() {
-  local s=off n peak key since='' loud=0 missed=0 pause samples steps=(120 300 700 1500 3200 6500 13000)
-  tick=0 ear='' level=0 resized='' cells=() tty=$(stty -g)
-  trap 'hang_up; stty "$tty"; printf "\e[?25h\e[?1049l"' EXIT
+  local s=off n peak key do missed=0 loud=0 resized='' pause samples steps=(120 300 700 1500 3200 6500 13000)
+  ear='' tty=$(stty -g)
+  trap 'hang_up; stty "$tty"; printf "\e[?25h"' EXIT
   trap exit INT TERM
   trap 'resized=1' WINCH
   stty -echo -icanon
-  printf '\e[?1049h\e[?25l'
-  make_cells
-  resize
+  printf '\e[?25l'
 
   while :; do
-    [[ -n $resized ]] && resize
-    if ((tick++ % 8 == 0)); then s=$(now); [[ $s == on ]] && since=$(age); fi
-    pause=.06
+    # Resizing rewraps what's on screen, so start again from the top.
+    [[ -n $resized ]] && { printf '\e[2J\e[H'; drawn='' resized=''; }
+    if ((tick++ % 8 == 0)); then
+      s=$(now)
+      case $s in on) note=$(age) ;; retry) note=$(why) ;; esac
+    fi
+    pause=.08
     if [[ $s == on ]]; then
       [[ -z $ear ]] && ((tick % 8 == 1)) && listen
-      if [[ -n $ear ]] && read -rt .06 -u 4 -a samples; then
+      if [[ -n $ear ]] && read -rt .08 -u 4 -a samples; then
         peak=0 level=0 missed=0 pause=.001
         for n in "${samples[@]}"; do ((n = n < 0 ? -n : n, n > peak)) && peak=$n; done
         for n in "${steps[@]}"; do ((peak > n && level++)); done
       elif (($? < 128)); then hang_up
       else ((++missed > 4)) && level=0; fi
-      ((loud = level > 2 ? 16 : loud > 0 ? loud - 1 : 0))
+      ((loud = level > 2 ? 12 : loud > 0 ? loud - 1 : 0))
     elif [[ -n $ear ]]; then hang_up; fi
-    # A late chunk of sound isn't silence, so don't draw it as a gap.
-    ((missed == 0 || missed > 4)) && wave=("${wave[@]:1}" "$level")
 
     case $s in
-      on)
-        if ((missed > 60)); then paint on "no sound coming through" "try turning it off and on" "turn off"
-        elif ((loud)); then paint on "hearing you" "$since" "turn off"
-        else paint on "listening" "$since" "turn off"; fi ;;
-      off) paint off "mic is off" "$there is using its own mic" "turn on" ;;
-      wait) paint wait "connecting" "" "cancel" ;;
-      *) paint wait "can't reach $there, trying again" "$(why)" "cancel" ;;
+      on) do="turn off"; if ((missed > 60)); then act silent; elif ((loud)); then act talk; else act on; fi ;;
+      off) do="turn on"; act off ;;
+      *) do="cancel"; act "$s" ;;
     esac
+    scene "${off}space$dim $do   ${off}q$dim close"
 
     if IFS= read -rsn1 -t $pause key; then
       case $key in
         ' ') tick=0 missed=0 loud=0; if [[ $s == off ]]; then start; else hang_up; stop; fi ;;
-        q) exit ;;
+        q) scene; exit ;;
       esac
     fi
   done
@@ -247,8 +290,13 @@ live() {
 case ${1-} in
   '') if [[ -t 0 && -t 1 ]]; then live; else status; fi ;;
   up | down | status | run) "$1" ;;
-  *) printf '\n  %spipe%s  your mic, on %s\n\n' "$hot" "$off" "$there"
-    printf "  %-13s$dim%s$off\n" pipe "open the live screen" "pipe up" "turn the mic on" \
-      "pipe down" "turn it off" "pipe status" "check it's on"
-    echo; [[ $1 == -h || $1 == --help || $1 == help ]] ;;
+  *) cat <<END
+
+  pipe          your mic, on $there
+  pipe up       turn it on
+  pipe down     turn it off
+  pipe status   check it
+
+END
+    [[ $1 == -h || $1 == --help || $1 == help ]] ;;
 esac
