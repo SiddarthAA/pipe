@@ -9,6 +9,7 @@
 ![Bash](https://img.shields.io/badge/bash-1a1b26?style=flat-square&logo=gnubash&logoColor=af87ff)
 ![Linux](https://img.shields.io/badge/linux-1a1b26?style=flat-square&logo=linux&logoColor=af87ff)
 ![PipeWire and PulseAudio](https://img.shields.io/badge/pipewire%20%C2%B7%20pulseaudio-1a1b26?style=flat-square)
+[![MIT license](https://img.shields.io/badge/license-MIT-1a1b26?style=flat-square&labelColor=1a1b26&color=1a1b26)](LICENSE)
 
 <br>
 
@@ -70,20 +71,19 @@ Once it's on, use `/voice` in Claude Code on the server.
 
 ## How it works
 
-```mermaid
-flowchart LR
-    mic(["Laptop mic"]) --> tunnel["pipe"]
-    tunnel -- "one SSH connection" --> remote["Server's default mic"]
-    remote --> voice(["/voice in Claude Code"])
-```
+<div align="center">
+<img src="assets/how-it-works.svg" width="830" alt="You talk into your laptop, pipe carries it over one SSH connection, and /voice hears you in Claude Code on your server">
+</div>
 
-`pipe up` starts a small background service on your laptop that shares its audio
-socket over SSH. The server adds it as a mic and makes it the default.
+<br>
 
-- **It reconnects by itself** after sleep or a dropped network.
-- **It cleans up after itself.** If your laptop disappears, the server goes back
-  to its own mic within about 20 seconds.
-- **It opens no network ports.** Everything goes through SSH.
+`pipe up` shares your laptop's mic over SSH, and the server uses it as its default
+mic.
+
+- **Reconnects by itself** after sleep or a dropped network.
+- **Cleans up after itself.** If your laptop disappears, the server goes back to
+  its own mic within about 20 seconds.
+- **Private.** Everything goes through SSH, and no network ports are opened.
 
 > [!IMPORTANT]
 > While the mic is on, any program running as you on the server can listen to it.
@@ -117,3 +117,7 @@ assets/         images for this page
 `make test` runs the real thing between two fake computers on your machine, with
 a tone in place of a voice. It doesn't touch your real mic. It needs PipeWire,
 `sshd` and `ffmpeg`.
+
+## License
+
+[MIT](LICENSE)
