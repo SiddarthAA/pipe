@@ -3,11 +3,11 @@
 # PipeWire and no real sound hardware: the laptop plays a 440 Hz tone, and the
 # remote should hear it. Needs PipeWire, sshd and ffmpeg. Your mic isn't touched.
 set -uo pipefail
-cd "$(dirname "$0")" || exit
+cd "$(dirname "$0")/.." || exit
 systemctl --user --quiet is-active pipe-mic && { echo "run 'pipe down' first"; exit 1; }
 
 t=$(mktemp -d) fails=0
-trap './pipe down >/dev/null; systemctl --user stop pipe-test-{laptop,remote,sshd} 2>/dev/null; rm -rf "$t"' EXIT
+trap './bin/pipe down >/dev/null; systemctl --user stop pipe-test-{laptop,remote,sshd} 2>/dev/null; rm -rf "$t"' EXIT
 check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fails=1; fi; }
 soon() { for _ in {1..60}; do eval "$1" && return; sleep .5; done; return 1; }
 
@@ -42,10 +42,10 @@ for c in 'remote' 'laptop'; do
     { echo "the fake $c didn't start"; exit 1; }
 done
 
-pipe() { "${laptop[@]}" ./pipe "$@" >/dev/null; }
+pipe() { "${laptop[@]}" ./bin/pipe "$@" >/dev/null; }
 mic() { "${remote[@]}" pactl get-default-source; }
 screen() { # <keys, as a shell script>: run the live screen in a terminal
-  timeout 12 script -qec "stty cols 80 rows 24; ${laptop[*]} ./pipe; stty -a" /dev/null < <(eval "$1")
+  timeout 12 script -qec "stty cols 80 rows 24; ${laptop[*]} ./bin/pipe; stty -a" /dev/null < <(eval "$1")
 }
 pitch() { # what an app on the remote records from its default mic
   timeout 3 "${remote[@]}" arecord -q -D default -t raw -f S16_LE -r 8000 -c 1 2>/dev/null | od -An -v -td2 -w2 |
@@ -59,7 +59,7 @@ aligned() { # <columns>: every line of the card ends in the same column
     [[ $line == *[╮│╯] ]] || continue
     : "${width:=${#line}}"
     ((${#line} == width && width <= $1)) || return 1
-  done < <(script -qec "stty cols $1 rows 24; ./pipe -h" /dev/null </dev/null)
+  done < <(script -qec "stty cols $1 rows 24; ./bin/pipe -h" /dev/null </dev/null)
   [[ -n $width ]]
 }
 [[ ${1-} == --setup-only ]] && return
@@ -75,7 +75,7 @@ check "a dropped connection is noticed"  'soon "! pipe status"'
 check "it reconnects by itself"          'soon "pipe status"'
 hz=$(pitch)
 check "the tone is back ($hz Hz)"        '((hz > 430 && hz < 450))'
-out=$(screen 'sleep 2; stty -F "/dev/$(ps -o tty= -p "$(pgrep -f "bash ./pipe$" | head -1)")" cols 46 rows 18; sleep 1.5; printf q; sleep 1')
+out=$(screen 'sleep 2; stty -F "/dev/$(ps -o tty= -p "$(pgrep -f "bash ./bin/pipe$" | head -1)")" cols 46 rows 18; sleep 1.5; printf q; sleep 1')
 check "the live screen hears it"         '[[ $out == *"hearing you"* ]]'
 redrawn=${out##*$'\e[2J'}
 check "it survives a window resize"      '[[ $redrawn == *"hearing you"* ]]'
@@ -85,11 +85,11 @@ out=$(screen 'sleep 1.5; pipe down; sleep 2')
 check "down turns it off"                '! pipe status'
 check "the live screen closes itself"    '[[ $out == *"mic is off"* && $out == *" icanon "* ]]'
 check "own mic is restored"              'soon "[[ \$(mic) == own.monitor ]]"'
-check "pipe on its own is status"        '[[ $(./pipe) == "$(./pipe status)" ]]'
-check "-h works, a typo doesn't"         './pipe -h >/dev/null && ! ./pipe start >/dev/null'
+check "pipe on its own is status"        '[[ $(./bin/pipe) == "$(./bin/pipe status)" ]]'
+check "-h works, a typo doesn't"         './bin/pipe -h >/dev/null && ! ./bin/pipe start >/dev/null'
 check "the borders line up"              'aligned 40 && aligned 60 && aligned 80 && aligned 200'
 PIPE_HOST=nowhere.invalid
 check "an unreachable host fails"        '! pipe up && ! pipe status'
 PIPE_HOST=192.0.2.1 # never answers
-check "ctrl-c while connecting stops it" '! timeout -s INT 1 ./pipe up >/dev/null && ! pipe status'
+check "ctrl-c while connecting stops it" '! timeout -s INT 1 ./bin/pipe up >/dev/null && ! pipe status'
 exit $fails
