@@ -3,17 +3,26 @@
 Talk to Claude Code on a remote machine using your laptop's mic.
 
 ```
-$ pipe up
+          ● chutney ━━━━━━━━━━━━━━▸ shawarma
 
-  ● chutney ━━━━━━━━━━━━━━▸ shawarma   mic is live
-  use /voice in claude · pipe down to stop
+
+              ╻ ┃ ╻           ╻ ┃ ┃ ╻
+          ╻ ┃ ┃ ┃ ┃ ╻       ╻ ┃ ┃ ┃ ┃ ╻
+      · ┃ ┃ ┃ ┃ ┃ ┃ ┃ ┃ · ┃ ┃ ┃ ┃ ┃ ┃ ┃ ┃ ·
+          ╹ ┃ ┃ ┃ ┃ ╹       ╹ ┃ ┃ ┃ ┃ ╹
+              ╹ ┃ ╹           ╹ ┃ ┃ ╹
+
+
+                    hearing you
+                    live for 12m
+
+               space turn off   q close
 ```
 
-| | |
-|---|---|
-| `pipe up` | connect the mic and keep it connected in the background |
-| `pipe status` | see if it's live, with a level meter |
-| `pipe down` | disconnect, and give the remote its own mic back |
+Run `pipe`. Space turns the mic on and off. `q` closes the screen and leaves
+the mic as it is. Then use `/voice` in Claude Code on the remote.
+
+For scripts and shortcuts there's also `pipe up`, `pipe down` and `pipe status`.
 
 ## Install
 
@@ -32,14 +41,15 @@ whatever you'd pass to `ssh`.
 
 ## How it works
 
-`pipe up` starts a user service on the laptop that holds one SSH connection.
+Turning it on starts a user service on the laptop that holds one SSH connection.
 It shares the laptop's audio socket with the remote, which adds it as a mic and
 makes it the default. If the connection drops, the remote goes back to its own
 mic within about 20 seconds, and the laptop keeps trying to reconnect.
 
-While it's up, any program running as you on the remote can listen to the
-laptop's mic. It stays up until `pipe down`, or until you log out or reboot.
+While it's on, any program running as you on the remote can listen to the
+laptop's mic. It stays on until you turn it off, log out or reboot.
 
 ## Test
 
-`./test.sh` runs the whole thing on one machine, with a fake laptop playing a tone.
+`./test.sh` runs the whole thing on one machine, between two fake computers.
+It doesn't touch your real mic.
