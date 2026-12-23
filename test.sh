@@ -51,6 +51,17 @@ pitch() { # what an app on the remote records from its default mic
   timeout 3 "${remote[@]}" arecord -q -D default -t raw -f S16_LE -r 8000 -c 1 2>/dev/null | od -An -v -td2 -w2 |
     awk '{ if (NR > 8000) { n++; if (p < 0 && $1 >= 0) z++ } p = $1 } END { print n ? int(z * 8000 / n + .5) : 0 }'
 }
+shopt -s extglob
+aligned() { # <columns>: every line of the card ends in the same column
+  local line width=''
+  while IFS= read -r line; do
+    line=${line//$'\e['*([0-9;?])[a-zA-Z]/} line=${line%$'\r'}
+    [[ $line == *[╮│╯] ]] || continue
+    : "${width:=${#line}}"
+    ((${#line} == width && width <= $1)) || return 1
+  done < <(script -qec "stty cols $1 rows 24; ./pipe -h" /dev/null </dev/null)
+  [[ -n $width ]]
+}
 [[ ${1-} == --setup-only ]] && return
 
 check "status says off before up"        '! pipe status'
@@ -68,15 +79,15 @@ out=$(screen 'sleep 2; stty -F "/dev/$(ps -o tty= -p "$(pgrep -f "bash ./pipe$" 
 check "the live screen hears it"         '[[ $out == *"hearing you"* ]]'
 redrawn=${out##*$'\e[2J'}
 check "it survives a window resize"      '[[ $redrawn == *"hearing you"* ]]'
-check "q leaves the terminal clean"      '[[ $out == *" echo "* && $out == *" icanon "* ]]'
-check "q leaves the mic on"              'pipe status'
-out=$(screen 'sleep 1; printf " "; sleep 1; printf q; sleep 1')
-check "space turns it off"               '[[ $out == *"mic is off"* ]] && ! pipe status'
+check "a key closes it cleanly"          '[[ $out == *" echo "* && $out == *" icanon "* ]]'
+check "closing leaves the mic on"        'pipe status'
+out=$(screen 'sleep 1.5; pipe down; sleep 2')
+check "down turns it off"                '! pipe status'
+check "the live screen closes itself"    '[[ $out == *"mic is off"* && $out == *" icanon "* ]]'
 check "own mic is restored"              'soon "[[ \$(mic) == own.monitor ]]"'
-out=$(screen 'sleep 1; printf " "; sleep 4; printf q; sleep 1')
-check "space turns it on"                '[[ $out == *"hearing you"* ]] && pipe status'
-check "down disconnects"                 'pipe down && ! pipe status'
-check "nothing is left behind"           'soon "[[ \$(mic) == own.monitor ]]"'
+check "pipe on its own is status"        '[[ $(./pipe) == "$(./pipe status)" ]]'
+check "-h works, a typo doesn't"         './pipe -h >/dev/null && ! ./pipe start >/dev/null'
+check "the borders line up"              'aligned 40 && aligned 60 && aligned 80 && aligned 200'
 PIPE_HOST=nowhere.invalid
 check "an unreachable host fails"        '! pipe up && ! pipe status'
 PIPE_HOST=192.0.2.1 # never answers

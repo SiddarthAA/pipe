@@ -9,73 +9,87 @@ ssh_opts=(-o BatchMode=yes -o ConnectTimeout=5 -o ControlPath=none)
 # Some SSH logins don't say where the audio server is.
 remote_env='export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}'
 
-# ── the buddy ───────────────────────────────────────────────────────────
+# ── colours ─────────────────────────────────────────────────────────────
 
-there=${host#*@}
-off='' dim='' bold='' good='' warm='' bad='' pixels=''
+here=${HOSTNAME%%.*} there=${host#*@}
+off='' dim='' bold='' good='' warm='' bad='' key='' pixels=''
 if [[ -t 1 && -z ${NO_COLOR-} ]]; then
-  off=$'\e[0m' dim=$'\e[0;2m' bold=$'\e[0;1m' good=$'\e[0;1;32m' warm=$'\e[0;1;33m' bad=$'\e[0;1;31m' pixels=1
+  off=$'\e[0m' dim=$'\e[0;2m' bold=$'\e[0;1m' good=$'\e[0;1;32m' warm=$'\e[0;1;33m' bad=$'\e[0;1;31m'
+  key=$'\e[0;38;5;141m' pixels=1
 fi
+
+# ── the cat ─────────────────────────────────────────────────────────────
 
 # One letter per pixel. Numbers are 256-colour codes.
 declare -A ink=(
-  [G]=113 [g]=71 [R]=203 [M]=137 [m]=94 [W]=230  # lettuce, tomato, meat, sauce
-  [T]=222 [t]=179 [C]=216 [E]=236 [O]=124        # bread, shade, cheek, eye, mouth
-  [P]=255 [p]=209 [q]=252 [L]=137                # paper, stripe, shade, legs
+  [F]=216 [L]=223 [f]=173 [W]=231 [w]=253        # fur, light, stripes and shade, white, white in shade
+  [K]=211 [C]=210 [E]=235 [e]=231 [I]=73         # ears and nose, cheeks, eye, glint, reflection
+  [m]=131 [O]=124 [H]=99 [h]=141 [i]=183         # mouth, open mouth, headphones
   [S]=80 [B]=117 [Z]=146                         # sound, sweat, snore
 )
 declare -A drawings
-tick=8 level=0 drawn='' note=''
+tick=8 level=0 glow=0 drawn='' note='' wide=80 tall=24
 
-dot() { rows[$1]=${rows[$1]:0:$2}$3${rows[$1]:$2+1}; }
+at() { rows[$1]=${rows[$1]:0:$2}$3${rows[$1]:$2+${#3}}; } # <row> <column> <pixels>
 
-# Draws the current pose into art[0..5]: 18x12 pixels, two rows per line.
-buddy() {
-  local key="$eyes $mouth $legs $lift $extra" rows i x a b line
-  if [[ -z ${drawings[$key]-} ]]; then
+# Draws the current pose into art[0..7]: 23x16 pixels, two rows per line.
+cat_art() {
+  local id="$eyes $mouth $paws $tail $phones $hop $extra" rows i x a b line
+  if [[ -z ${drawings[$id]-} ]]; then
     rows=(
-      '..................'
-      '...GgRGWMGgR......'
-      '..GMWMGRMWMGg.....'
-      '..TTTTTTTTTTt.....'
-      '..TTTTTTTTTTt.....'
-      '..TTTTTTTTTTt.....'
-      '..CCTTTTTTCCt.....'
-      '..PpPPpPPpPPq.....'
-      '..PPpPPpPPpPq.....'
-      '...PPpPPpPPq......'
-      '....PpPPpPq.......'
+      '.......................'
+      '....LF........FF.......'
+      '...LKKF......FKKf......'
+      '...LKKLLfLFfFFKKf......'
+      '...LLLLLfLFfFFFFf......'
+      '..LLLFFFFFFFFFFFFf.....'
+      '..LFFFFFFFFFFFFFFf.....'
+      '..LFFFFFFFFFFFFFFf.....'
+      '..LFFFFFFFFFFFFFFf.....'
+      '..FCCFFFWKKWFFFCCf.....'
+      '...FFFWWWWWWWWFFf......'
+      '....fFFFWWWWFFFf.......'
+      '......LFFWWFFf.........'
+      '.....LFFWWWWFFf........'
+      '.....LFFWWWWFFf........'
+      '.....WWwFFFfWWw........'
     )
     case $eyes in
-      open)  dot 4 4 E; dot 5 4 E; dot 4 9 E; dot 5 9 E ;;
-      left)  dot 4 3 E; dot 5 3 E; dot 4 8 E; dot 5 8 E ;;
-      right) dot 4 5 E; dot 5 5 E; dot 4 10 E; dot 5 10 E ;;
-      shut)  for x in 3 4 9 10; do dot 5 $x E; done ;;
+      open)  for x in 5 13; do at 6 $x eE; at 7 $x EE; at 8 $x EI; done ;;
+      left)  for x in 4 12; do at 6 $x eE; at 7 $x EE; at 8 $x EI; done ;;
+      right) for x in 6 14; do at 6 $x eE; at 7 $x EE; at 8 $x EI; done ;;
+      blink) for x in 5 13; do at 8 $x EE; done ;;
+      sleep) at 7 4 E; at 8 5 EE; at 7 7 E; at 7 12 E; at 8 13 EE; at 7 15 E ;;
+      happy) at 8 4 E; at 7 5 EE; at 8 7 E; at 8 12 E; at 7 13 EE; at 8 15 E ;;
     esac
     case $mouth in
-      smile) dot 6 6 E; dot 6 7 E ;;
-      small) dot 6 6 O; dot 6 7 O ;;
-      open)  for x in 6 7; do dot 5 $x O; dot 6 $x O; done ;;
-      wide)  for x in 5 6 7 8; do dot 6 $x O; done; dot 5 6 O; dot 5 7 O ;;
+      shut) at 10 8 mWWm ;;
+      open) at 10 8 mOOm ;;
+      wide) at 10 8 mOOm; at 11 9 KK ;;
     esac
-    case $legs in
-      stand) rows+=('....LL..LL........') ;;
-      left)  rows+=('...LL.............') ;;
-      right) rows+=('.........LL.......') ;;
-      sit)   rows=('..................' "${rows[@]}") ;;
+    case $tail in
+      low) at 15 15 ff; at 14 17 f; at 13 18 W ;;
+      up)  at 15 15 ff; at 14 17 f; at 13 17 f; at 12 18 f; at 11 18 W ;;
+      out) at 15 15 fff; at 14 18 f; at 13 19 f; at 12 19 W ;;
     esac
-    ((lift)) && rows=("${rows[@]:1}" '..................')
+    case $paws in
+      left)  at 15 5 ...; at 14 4 WWw ;;
+      right) at 15 12 ...; at 14 12 WWw ;;
+    esac
+    if [[ -n $phones ]]; then
+      at 2 7 HHHHHH; at 3 2 H; at 3 17 H; at 4 2 H; at 4 17 H; at 5 1 HH; at 5 17 HH
+      for i in 6 7 8; do at $i 1 ih; at $i 17 hH; done
+    fi
     case $extra in
-      sound1) dot 5 0 S; dot 5 14 S ;;
-      sound2) dot 3 0 S; dot 6 0 S; dot 3 14 S; dot 6 14 S; dot 4 15 S; dot 5 15 S ;;
-      sweat)  dot 2 14 B; dot 3 14 B ;;
-      z[012]) x=$((4 - 2 * ${extra#z}))
-        for i in 14 15 16 17; do dot $x "$i" Z; dot $((x + 3)) "$i" Z; done
-        dot $((x + 1)) 16 Z; dot $((x + 2)) 15 Z ;;
+      sound1) at 7 20 S ;;
+      sound2) at 5 20 S; at 6 21 S; at 7 21 S; at 8 20 S ;;
+      sweat)  at 1 4 ..; at 1 14 ..; at 2 2 LLKF; at 2 13 FKFf; at 4 18 B; at 5 19 B; at 6 19 B ;;
+      z[012]) x=$((5 - 2 * ${extra#z})); at $x 19 ZZZZ; at $((x + 1)) 21 Z; at $((x + 2)) 20 Z; at $((x + 3)) 19 ZZZZ ;;
     esac
-    for ((i = 0; i < 12; i += 2)); do
+    ((hop)) && rows=("${rows[@]:1}" '.......................')
+    for ((i = 0; i < 16; i += 2)); do
       line=''
-      for ((x = 0; x < 18; x++)); do
+      for ((x = 0; x < 23; x++)); do
         a=${rows[i]:x:1} b=${rows[i + 1]:x:1}
         case $a$b in
           ..) line+=$'\e[0m ' ;;
@@ -84,50 +98,111 @@ buddy() {
           *)  line+=$'\e[38;5;'"${ink[$a]};48;5;${ink[$b]}m▀" ;;
         esac
       done
-      drawings[$key]+="$line$off"$'\n'
+      drawings[$id]+="$line$off"$'\n'
     done
   fi
-  mapfile -t art <<<"${drawings[$key]}"
+  mapfile -t art <<<"${drawings[$id]}"
+}
+
+# bar <from> <to>: sets $bar, 21 pixels glowing from one point to another
+bar() {
+  local i shades=(80 80 80 74 74 75 75 111 111 105 105 105 141 141 141 177 177 177 213 213 213)
+  bar=''
+  for ((i = 0; i < 21; i++)); do
+    if ((i < $1 || i >= $2)); then bar+="$dim${pixels:+$'\e[38;5;240m'}▁"
+    else bar+="${pixels:+$'\e[0;38;5;'${shades[i]}m}▄"; fi
+  done
 }
 
 # act <off|wait|retry|on|talk|silent>: the pose and the words for a moment
 act() {
-  local t=$tick
-  eyes=open mouth=smile legs=stand lift=0 extra='' tone=$bold title='' detail=''
+  local t=$tick x tails=(low up out out up) route="$here $dim→$off $there"
+  eyes=open mouth=shut paws=down tail=${tails[t / 4 % 5]} phones=1 hop=0 extra=''
+  tone=$bold title='' detail='' badge='' more=('' '')
   case $1 in
     off)
-      eyes=shut legs=sit extra=z$((t / 8 % 3))
-      title="mic is off" detail="$there is using its own mic" ;;
+      eyes=sleep tail=low phones='' extra=z$((t / 8 % 3)) badge="$dim○ off"
+      title="mic is off" detail="$there is using its own"
+      more=("${key}pipe up$dim to turn it on" '') ;;
     wait)
-      eyes=right; ((t / 3 % 2)) && legs=left || legs=right
-      tone=$warm title="waking up" detail="connecting to $there" ;;
+      eyes=right phones=''; ((t / 3 % 2)) && paws=left || paws=right
+      x=$((t % 36)); ((x > 18)) && x=$((36 - x)); bar $((x - 2)) $((x + 4))
+      tone=$warm title="waking up" detail=$bar badge="$warm○$dim connecting" more=("$route" '') ;;
     retry)
-      eyes=left mouth=small extra=sweat
-      tone=$bad title="can't reach $there" detail="${note:-trying again}" ;;
+      eyes=left tail=low phones='' extra=sweat badge="$bad●$dim offline"
+      tone=$bad title="can't reach $there" detail="${note:-no answer}" more=("$route" "") ;;
     silent)
-      eyes=right mouth=small extra=sweat
-      tone=$bad title="no sound coming through" detail="try turning it off and on" ;;
-    on)
-      case $((t % 120)) in 0 | 1 | 40 | 41 | 44 | 45) eyes=shut ;; 6? | 7[0-5]) eyes=left ;; 8[5-9] | 9?) eyes=right ;; esac
-      tone=$warm title="listening" detail="$note" ;;
-    talk)
-      if ((level > 4)); then mouth=wide extra=sound2 lift=$((t / 2 % 2))
-      elif ((level > 2)); then mouth=open extra=sound1
-      elif ((level > 0)); then mouth=small; fi
-      tone=$good title="hearing you" detail="$note" ;;
+      eyes=left tail=low extra=sweat badge="$warm●$dim live"
+      tone=$bad title="no sound coming through" detail="try turning it off and on" more=("${key}pipe down$dim, then ${key}pipe up" '') ;;
+    on | talk)
+      case $((t % 120)) in 0 | 1 | 40 | 41 | 44 | 45) eyes=blink ;; 6? | 7[0-5]) eyes=left ;; 8[5-9] | 9?) eyes=right ;; esac
+      tone=$bold title="listening" badge="$good●$dim live" more=("$route" "$dim$note")
+      if [[ $1 == talk ]]; then
+        tone=$good title="hearing you"
+        if ((level > 4)); then eyes=happy mouth=wide extra=sound2 hop=$((t / 2 % 2))
+        elif ((level > 2)); then mouth=open extra=sound1; fi
+      fi
+      bar 0 "$glow"; detail=$bar ;;
   esac
 }
 
-# scene [keys]: draw the buddy with the words beside it, over the last one
-scene() {
-  local i out='' words=('' "$tone$title" "$detail" '' "${1-}" '')
-  [[ -t 1 ]] || { echo "$title: $detail"; return; }
-  [[ -n $drawn ]] && out=$'\e[8A\r'
+# ── the card ────────────────────────────────────────────────────────────
+
+# plain <text>: sets $plain to the text without its colours. Remembers each
+# answer, because working it out on every frame is slow.
+shopt -s extglob
+declare -A plains
+plain() {
+  [[ -n $1 && -z ${plains[$1]-} ]] && plains[$1]=${1//$'\e['*([0-9;])m/}
+  plain=${1:+${plains[$1]}}
+}
+
+measure() { read -r tall wide < <(stty size 2>/dev/null </dev/tty); ((${wide:-0} && tall)) || wide=80 tall=24; }
+
+# card <badge> <hint> <8 lines of text>: the cat on the left, words on the right
+card() {
+  local badge=$1 hint=$2 pic=$pixels inner room i line text rows out='' fill lines=("${@:3}")
+  [[ -n $drawn ]] && out=$'\e[12A\r' || measure
   drawn=1
-  [[ -n $pixels ]] && buddy || art=('' '' '' '' '' '')
-  out+=$'\e[K\n'
-  for i in 0 1 2 3 4 5; do out+="  ${art[i]}   ${words[i]}$off"$'\e[K\n'; done
-  printf '\e[?7l%s\e[K\n\e[?7h' "$out"
+  inner=$((wide - 5 < 62 ? wide - 5 : 62))
+  ((inner < 47)) && pic='' # too narrow for both, and the words matter more
+  room=$((inner - (${#pic} ? 29 : 6)))
+  [[ -n $pic ]] && cat_art || art=('' '' '' '' '' '' '' '')
+  printf -v fill '%*s' 60 ''; fill=${fill// /─}
+
+  plain "$badge"
+  out+=$'\e[K\n'"  $dim╭─ $off${bold}pipe$dim ${fill:0:inner - ${#plain} - 11} $badge$dim ─╮$off"$'\e[K\n'
+  for i in 0 1 2 3 4 5 6 7; do
+    text=${lines[i]-}; plain "$text"
+    ((${#plain} > room)) && text=${plain:0:room-1}… plain=$text
+    printf -v line '%*s' $((room - ${#plain})) ''
+    out+="  $dim│$off  ${art[i]}  $off$text$off$line $dim│$off"$'\e[K\n'
+  done
+  if [[ -n $hint ]]; then hint=" $hint "; fi
+  out+="  $dim╰${fill:0:inner - ${#hint} - 2}$hint─╯$off"$'\e[K\n\e[K\n'
+  if ((tall < 13)); then # too short for the whole card: show the top of it
+    mapfile -t rows <<<"$out"
+    printf -v out '%s\n' "${rows[@]:0:tall-1}"; out=$'\e[H'$out
+  fi
+  # Draw in one go, and never wrap.
+  printf '\e[?2026h\e[?7l%s\e[?7h\e[?2026l' "$out"
+}
+
+# scene [hint]: show the current act
+scene() {
+  if [[ -t 1 ]]; then card "$badge" "${1-}" '' '' "$tone$title" "$detail" '' "${more[@]}" ''
+  else plain "$title: $detail"; echo "$plain"; fi
+}
+
+# play <act> <frames>: a short animation
+play() { for ((tick = 0; tick < $2; tick++)); do act "$1"; [[ -z ${3-} ]] || eval "$3"; scene; sleep .08; done; }
+
+help() {
+  if ! [[ -t 1 ]]; then echo "usage: pipe [up | down | status]"; return; fi
+  tick=8; act on; mouth=open
+  card "$dim$here → $there" '' '' "${1:-${bold}talk to $there with this mic}" '' \
+    "${key}pipe up      ${off}turn it on" "${key}pipe down    ${off}turn it off" "${key}pipe status  ${off}check it hears you" \
+    '' "${dim}then use ${key}/voice$dim in claude"
 }
 
 # ── remote side: sent over SSH, lives as long as the connection ─────────
@@ -193,17 +268,20 @@ why() { tail -n1 "$state.err" 2>/dev/null; }
 
 age() {
   local m=$(((EPOCHSECONDS - $(stat -c %Y "$state")) / 60))
-  if ((m < 1)); then m=''; elif ((m < 60)); then m=" for ${m}m"; else m=" for $((m / 60))h $((m % 60))m"; fi
-  echo "connected to $there$m"
+  if ((m < 1)); then m="just turned on"; elif ((m < 60)); then m="on for ${m}m"; else m="on for $((m / 60))h $((m % 60))m"; fi
+  echo "$m"
 }
 
 up() {
   if [[ $(now) != off ]]; then status; return; fi
   start || return
   trap 'stop; exit 130' INT
+  if [[ -t 1 ]]; then printf '\e[?25l'; trap 'printf "\e[?25h"' EXIT; fi
   for ((tick = 0; tick < 400; tick++)); do
     case $(now) in
-      on) tick=8; act on; title="mic is on" detail="use /voice in claude"; scene; return ;;
+      on)
+        [[ -t 1 ]] && play on 10 'eyes=happy mouth=wide hop=$((tick / 2 % 2)) title="mic is on"'
+        tick=8; act on; tone=$good title="mic is on" detail="use ${key}/voice$off in claude"; more[1]=''; scene; return ;;
       wait) act wait; [[ -t 1 ]] && scene ;;
       *) break ;;
     esac
@@ -214,22 +292,31 @@ up() {
   return 1
 }
 
-down() { stop; act off; scene; }
+down() {
+  local s=$(now)
+  stop
+  if [[ -t 1 && $s != off ]]; then
+    printf '\e[?25l'; trap 'printf "\e[?25h"' EXIT
+    play off 9 'extra=""; ((tick < 6)) && eyes=blink; ((tick < 3)) && eyes=open'
+  fi
+  tick=8; act off; scene
+}
 
+# Off: say so and finish. On: keep the cat awake until a key is pressed.
 status() {
   local s=$(now)
+  if [[ $s != off && -t 0 && -t 1 ]]; then live; fi
   case $s in
-    on) note=$(age); act on; title="mic is on" ;;
-    off) act off ;;
-    *) note=$(why); act retry ;;
+    on) note=$(age); act on; tone=$good title="mic is on" detail="$here → $there" more=("$dim$note" ''); scene ;;
+    off) act off; scene ;;
+    *) note=$(why); act retry; scene ;;
   esac
-  scene
   [[ $s == on ]]
 }
 
 # ── live ────────────────────────────────────────────────────────────────
 
-# Levels are measured on the remote, so the buddy reacts to what it really hears.
+# Levels are measured on the remote, so the cat reacts to what it really hears.
 listen() {
   exec 3< <(exec ssh "${ssh_opts[@]}" "$host" "$remote_env; parec -d pipe_mic --raw \
     --format=s16le --rate=2000 --channels=1 --latency-msec=50" </dev/null 2>/dev/null)
@@ -244,7 +331,7 @@ hang_up() {
 }
 
 live() {
-  local s=off n peak key do missed=0 loud=0 resized='' pause samples steps=(120 300 700 1500 3200 6500 13000)
+  tick=0; local s=off n peak missed=0 loud=0 resized='' pause samples steps=(120 300 700 1500 3200 6500 13000)
   ear='' tty=$(stty -g)
   trap 'hang_up; stty "$tty"; printf "\e[?25h"' EXIT
   trap exit INT TERM
@@ -257,11 +344,18 @@ live() {
     [[ -n $resized ]] && { printf '\e[2J\e[H'; drawn='' resized=''; }
     if ((tick++ % 8 == 0)); then
       s=$(now)
-      case $s in on) note=$(age) ;; retry) note=$(why) ;; esac
+      case $s in
+        on) note=$(age); [[ -z $ear ]] && listen ;;
+        off) play off 9 'extra=""; ((tick < 6)) && eyes=blink; ((tick < 3)) && eyes=open'; tick=8; act off; scene; exit 1 ;;
+        retry) note=$(why) ;;
+      esac
     fi
+
     pause=.08
-    if [[ $s == on ]]; then
-      [[ -z $ear ]] && ((tick % 8 == 1)) && listen
+    if [[ $s != on ]]; then
+      [[ -n $ear ]] && hang_up
+      act "$s"
+    else
       if [[ -n $ear ]] && read -rt .08 -u 4 -a samples; then
         peak=0 level=0 missed=0 pause=.001
         for n in "${samples[@]}"; do ((n = n < 0 ? -n : n, n > peak)) && peak=$n; done
@@ -269,34 +363,17 @@ live() {
       elif (($? < 128)); then hang_up
       else ((++missed > 4)) && level=0; fi
       ((loud = level > 2 ? 12 : loud > 0 ? loud - 1 : 0))
-    elif [[ -n $ear ]]; then hang_up; fi
-
-    case $s in
-      on) do="turn off"; if ((missed > 60)); then act silent; elif ((loud)); then act talk; else act on; fi ;;
-      off) do="turn on"; act off ;;
-      *) do="cancel"; act "$s" ;;
-    esac
-    scene "${off}space$dim $do   ${off}q$dim close"
-
-    if IFS= read -rsn1 -t $pause key; then
-      case $key in
-        ' ') tick=0 missed=0 loud=0; if [[ $s == off ]]; then start; else hang_up; stop; fi ;;
-        q) scene; exit ;;
-      esac
+      # The bar jumps up with your voice and glides back down.
+      ((glow = level * 3 > glow ? level * 3 : glow > 0 ? glow - 1 : 0))
+      if ((missed > 60)); then act silent; elif ((loud)); then act talk; else act on; fi
     fi
+    scene "any key to close"
+    IFS= read -rsn1 -t $pause && { scene; exit; }
   done
 }
 
-case ${1-} in
-  '') if [[ -t 0 && -t 1 ]]; then live; else status; fi ;;
-  up | down | status | run) "$1" ;;
-  *) cat <<END
-
-  pipe          your mic, on $there
-  pipe up       turn it on
-  pipe down     turn it off
-  pipe status   check it
-
-END
-    [[ $1 == -h || $1 == --help || $1 == help ]] ;;
+case ${1-status} in
+  up | down | status | run) "${1-status}" ;;
+  -h | --help | help) help ;;
+  *) help "${bad}there's no \"$1\""; exit 2 ;;
 esac

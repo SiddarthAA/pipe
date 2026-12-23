@@ -2,12 +2,17 @@
 
 Talk to Claude Code on a remote machine using your laptop's mic.
 
-![A pixel shawarma next to the words: hearing you, connected to shawarma for 12m](buddy.png)
+![A pixel cat in headphones, singing, next to a glowing level bar and the words: hearing you](cat.png)
 
-Run `pipe`. Space turns the mic on and off, and the shawarma reacts when it
-hears you. `q` closes it and leaves the mic as it is. Then use `/voice` in Claude Code on the remote.
+| | |
+|---|---|
+| `pipe up` | turn the mic on, and keep it on in the background |
+| `pipe down` | turn it off, and give the remote its own mic back |
+| `pipe status` | see if it's on, and if it hears you |
 
-For scripts and shortcuts there's also `pipe up`, `pipe down` and `pipe status`.
+`pipe` on its own is the same as `pipe status`. The cat sleeps while the mic is
+off, and talks when it hears you. Once it's on, use `/voice` in Claude Code on
+the remote.
 
 ## Install
 
